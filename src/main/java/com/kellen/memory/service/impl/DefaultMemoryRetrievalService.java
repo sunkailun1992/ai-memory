@@ -10,6 +10,7 @@ import com.kellen.memory.mapper.MemoryLongFactMapper;
 import com.kellen.memory.mapper.MemoryRetrievalEvalMapper;
 import com.kellen.memory.mapper.MemoryShortMessageMapper;
 import com.kellen.memory.mapper.MemoryShortSummaryMapper;
+import com.kellen.memory.service.MemoryCallContext;
 import com.kellen.memory.service.MemoryEventService;
 import com.kellen.memory.service.MemoryRetrievalService;
 import com.kellen.memory.service.policy.MemoryAuthorizationPolicy;
@@ -77,9 +78,9 @@ public class DefaultMemoryRetrievalService implements MemoryRetrievalService {
 
     @Override
     @Transactional
-    public MemoryRetrievalRpcDTO retrieve(MemoryRetrievalRpcRequest request) {
+    public MemoryRetrievalRpcDTO retrieve(MemoryRetrievalRpcRequest request, MemoryCallContext call) {
         LocalDateTime startedAt = LocalDateTime.now();
-        authorizationPolicy.assertCanRetrieve(request);
+        authorizationPolicy.assertCanRetrieve(request, call);
         int maxItems = retrievalPolicy.maxItems(request);
         int maxCharacters = retrievalPolicy.maxCharacters(request);
         boolean allowSensitive = retrievalPolicy.allowSensitive(request);
@@ -106,9 +107,9 @@ public class DefaultMemoryRetrievalService implements MemoryRetrievalService {
         }
 
         String contextText = retrievalPolicy.truncate(context.toString().trim(), maxCharacters);
-        MemoryEventEntity event = event(request, contextText.isBlank() ? "MISS" : "SUCCESS", items.size());
+        MemoryEventEntity event = event(request, call, contextText.isBlank() ? "MISS" : "SUCCESS", items.size());
         eventService.record(event);
-        recordEval(request, startedAt, shortHitCount, items.size(), hitSources, contextText);
+        recordEval(request, call, startedAt, shortHitCount, items.size(), hitSources, contextText);
 
         MemoryRetrievalRpcDTO result = new MemoryRetrievalRpcDTO();
         result.setEnabled(true);
@@ -184,11 +185,13 @@ public class DefaultMemoryRetrievalService implements MemoryRetrievalService {
                 .append("\n");
     }
 
-    private MemoryEventEntity event(MemoryRetrievalRpcRequest request, String result, int returnedCount) {
+    private MemoryEventEntity event(MemoryRetrievalRpcRequest request, MemoryCallContext call, String result, int returnedCount) {
         MemoryEventEntity event = new MemoryEventEntity();
         event.setOperation(MemoryEventOperationEnum.RETRIEVE.code());
         event.setTargetType("PATIENT_MEMORY");
-        event.setCaller(textPolicy.text(request.getCaller()));
+        // 调用方取传输层验过的身份（发起方与直接调用方），请求体的 caller 不读
+        event.setCaller(call.initiator());
+        event.setDirectCaller(call.directCaller());
         event.setPurpose(textPolicy.text(request.getPurpose()));
         event.setTraceId(textPolicy.text(request.getTraceId()));
         event.setUserId(textPolicy.text(request.getUserId()));
@@ -201,6 +204,7 @@ public class DefaultMemoryRetrievalService implements MemoryRetrievalService {
     }
 
     private void recordEval(MemoryRetrievalRpcRequest request,
+                            MemoryCallContext call,
                             LocalDateTime startedAt,
                             int shortHitCount,
                             int sqlHitCount,
@@ -209,7 +213,8 @@ public class DefaultMemoryRetrievalService implements MemoryRetrievalService {
         MemoryRetrievalEvalEntity eval = new MemoryRetrievalEvalEntity();
         eval.setTenantId(textPolicy.text(request.getTenantId()));
         eval.setTraceId(textPolicy.text(request.getTraceId()));
-        eval.setCaller(textPolicy.text(request.getCaller()));
+        eval.setCaller(call.initiator());
+        eval.setDirectCaller(call.directCaller());
         eval.setPurpose(textPolicy.text(request.getPurpose()));
         eval.setSourceTenantId(textPolicy.text(request.getSourceTenantId()));
         eval.setPatientId(textPolicy.text(request.getPatientId()));

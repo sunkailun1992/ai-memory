@@ -1,5 +1,6 @@
 package com.kellen.memory.controller;
 
+import com.kellen.memory.service.MemoryCallContext;
 import com.kellen.memory.service.MemoryCandidateService;
 import com.kellen.memory.service.MemoryGovernanceService;
 import com.kellen.memory.service.MemoryRetrievalService;
@@ -13,13 +14,17 @@ import com.kellen.rpc.memory.MemoryShortMessageRpcRequest;
 import com.kellen.rpc.memory.MemoryShortSummaryRpcRequest;
 import com.kellen.rpc.memory.MemoryVectorRebuildRpcRequest;
 import com.kellen.rpc.memory.MemoryWriteRpcDTO;
+import com.kellen.security.http.servlet.HttpCallerIdentity;
 import com.kellen.utils.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Optional;
 
 /**
  * AI 记忆 HTTP 调用入口。
@@ -67,8 +72,9 @@ public class MemoryController {
 
     @PostMapping("/retrievals")
     @Operation(summary = "召回可注入模型的患者记忆上下文")
-    public ApiResponse<MemoryRetrievalRpcDTO> retrieve(@RequestBody MemoryRetrievalRpcRequest request) {
-        return ApiResponse.success(retrievalService.retrieve(request));
+    public ApiResponse<MemoryRetrievalRpcDTO> retrieve(@RequestBody MemoryRetrievalRpcRequest request, HttpServletRequest http) {
+        // 经网关的 HTTP 召回没有事务令牌：直接调用方取 HTTP mTLS 对端身份，发起方同直接调用方；请求体的 caller 不读
+        return ApiResponse.success(retrievalService.retrieve(request, MemoryCallContext.of(Optional.empty(), HttpCallerIdentity.of(http))));
     }
 
     @PostMapping("/governance")

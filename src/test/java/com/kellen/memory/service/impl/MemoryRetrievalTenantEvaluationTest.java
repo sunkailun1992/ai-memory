@@ -2,9 +2,12 @@ package com.kellen.memory.service.impl;
 
 import com.kellen.memory.entity.MemoryRetrievalEvalEntity;
 import com.kellen.memory.mapper.*;
+import com.kellen.memory.service.MemoryCallContext;
 import com.kellen.memory.service.MemoryEventService;
+import com.kellen.memory.support.UserContextTestModes;
 import com.kellen.memory.service.policy.*;
 import com.kellen.rpc.memory.MemoryRetrievalRpcRequest;
+import com.kellen.security.txn.UserContextGuard;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -13,6 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.mockito.ArgumentCaptor;
 import java.util.List;
+import java.util.Optional;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,9 +34,8 @@ class MemoryRetrievalTenantEvaluationTest {
         request.setTenantId("tenant-fixture");
         request.setSourceTenantId("source-fixture");
         request.setPatientId("subject-fixture");
-        request.setCaller("test-client");
         request.setPurpose("test-retrieval");
-        assertThat(service.retrieve(request).isMatched()).isFalse();
+        assertThat(service.retrieve(request, MemoryCallContext.of(Optional.empty(), Optional.empty())).isMatched()).isFalse();
         ArgumentCaptor<MemoryRetrievalEvalEntity> captured = ArgumentCaptor.forClass(MemoryRetrievalEvalEntity.class);
         verify(evaluations).save(captured.capture());
         assertThat(captured.getValue().getTenantId()).isEqualTo("tenant-fixture");
@@ -48,5 +51,6 @@ class MemoryRetrievalTenantEvaluationTest {
         @Bean MemoryLongFactMapper facts() { return mock(MemoryLongFactMapper.class); }
         @Bean MemoryRetrievalEvalMapper evaluations() { return mock(MemoryRetrievalEvalMapper.class); }
         @Bean MemoryEventService events() { return mock(MemoryEventService.class); }
+        @Bean UserContextGuard guard() { return new UserContextGuard(UserContextTestModes.of("off")); }
     }
 }

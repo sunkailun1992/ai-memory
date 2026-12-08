@@ -8,5 +8,5 @@ import com.kellen.rpc.memory.MemoryRetrievalRpcRequest;
  */
 public interface MemoryRetrievalService {
 
-    MemoryRetrievalRpcDTO retrieve(MemoryRetrievalRpcRequest request);
+    MemoryRetrievalRpcDTO retrieve(MemoryRetrievalRpcRequest request, MemoryCallContext call);
 }

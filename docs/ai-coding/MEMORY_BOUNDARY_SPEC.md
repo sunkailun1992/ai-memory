@@ -101,9 +101,10 @@
 - `conversationId`
 - `query`
 - `purpose`
-- `caller`
 - `maxItems`
 - `maxTokens`
+
+调用方不由请求声明（服务身份第三期）：发起方取事务令牌的 `req_wl`（没有令牌时同直接调用方），直接调用方取 mTLS 对端身份，分别记入审计与评估的 `caller`、`direct_caller`；请求体的 `caller` 不读。带事务令牌时，请求的 `userId`、`tenantId` 须与令牌一致，不一致按用户上下文模式处置（strict 拒绝，permissive 只记录）。
 
 返回必须包含：
 

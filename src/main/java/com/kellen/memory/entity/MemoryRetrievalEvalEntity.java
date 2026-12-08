@@ -17,6 +17,11 @@ public class MemoryRetrievalEvalEntity extends TenantEntityBase {
 
     private String caller;
 
+    /**
+     * 直接调用方服务名（mTLS 身份）。
+     */
+    private String directCaller;
+
     private String purpose;
 
     private String sourceTenantId;

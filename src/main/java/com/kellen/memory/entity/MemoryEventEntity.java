@@ -21,6 +21,11 @@ public class MemoryEventEntity extends TenantEntityBase {
 
     private String caller;
 
+    /**
+     * 直接调用方服务名（mTLS 身份）；召回之外的操作为空。
+     */
+    private String directCaller;
+
     private String purpose;
 
     private String traceId;

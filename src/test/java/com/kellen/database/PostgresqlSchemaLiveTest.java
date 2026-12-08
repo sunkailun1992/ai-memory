@@ -51,7 +51,7 @@ class PostgresqlSchemaLiveTest extends PostgresqlSchemaFixture {
     @Test
     void migratesEmptySchemaToLatestVersion() throws Exception {
         assertThat(migrate(null).success).isTrue();
-        assertThat(appliedVersions()).containsExactly("1", "2", "3", "4", "5", "6");
+        assertThat(appliedVersions()).containsExactly("1", "2", "3", "4", "5", "6", "7");
         assertThat(strings("SELECT table_name FROM information_schema.tables WHERE table_schema = '" + schema
                 + "' AND table_type = 'BASE TABLE' AND table_name NOT IN ('undo_log', 'flyway_schema_history') ORDER BY 1"))
                 .containsExactlyElementsOf(TABLES);
@@ -75,12 +75,29 @@ class PostgresqlSchemaLiveTest extends PostgresqlSchemaFixture {
         migrate("3");
         execute("INSERT INTO ai_memory_short_summary(id, conversation_id, summary_text, label, sorting) VALUES ('fixture-kept', 'fixture-conversation', 'synthetic', 'kept', 7)");
         migrate(null);
-        assertThat(appliedVersions()).containsExactly("1", "2", "3", "4", "5", "6");
+        assertThat(appliedVersions()).containsExactly("1", "2", "3", "4", "5", "6", "7");
         assertThat(number("SELECT count(*) FROM ai_memory_short_summary WHERE id = 'fixture-kept' AND label = 'kept' AND sort = 7"
                 + " AND create_dept IS NULL")).isEqualTo(1);
         assertThat(strings("SELECT col_description(('" + schema + ".ai_memory_short_summary')::regclass, ordinal_position::int)"
                 + " FROM information_schema.columns WHERE table_schema = '" + schema
                 + "' AND table_name = 'ai_memory_short_summary' AND column_name = 'create_dept'")).containsExactly("创建部门ID");
+    }
+
+    @Test
+    void directCallerIsAddedWithoutDroppingAnyRow() throws Exception {
+        // 服务身份第三期（V7）：审计事件与召回评估加可空的直接调用方列；已有行的 caller 原样保留，直接调用方为空。
+        migrate("6");
+        execute("INSERT INTO ai_memory_event(id, operation, caller) VALUES ('fixture-event', 'RETRIEVE', 'fixture-caller')");
+        execute("INSERT INTO ai_memory_retrieval_eval(id, caller) VALUES ('fixture-eval', 'fixture-caller')");
+        migrate(null);
+        assertThat(appliedVersions()).containsExactly("1", "2", "3", "4", "5", "6", "7");
+        for (String table : List.of("ai_memory_event", "ai_memory_retrieval_eval")) {
+            assertThat(number("SELECT count(*) FROM " + table + " WHERE caller = 'fixture-caller' AND direct_caller IS NULL"))
+                    .as(table).isEqualTo(1);
+            assertThat(number("SELECT count(*) FROM information_schema.columns WHERE table_schema = '" + schema + "' AND table_name = '"
+                    + table + "' AND column_name = 'direct_caller' AND data_type = 'character varying'"
+                    + " AND character_maximum_length = 64 AND is_nullable = 'YES'")).as(table).isEqualTo(1);
+        }
     }
 
     @Test
