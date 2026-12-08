@@ -2,7 +2,7 @@
 
 `ai-memory` 是 Kellen AI 体系的独立记忆服务，负责统一管理短期记忆、长期记忆、候选记忆写入、召回、删除、归档、脱敏、授权和审计边界。
 
-个人公共包固定为 `com:utils:2.2.5`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
+个人公共包固定为 `com:utils:2.2.6`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
 
 当前仓库从现有 Java 微服务骨架复制初始化，已保留 Spring Boot、Nacos、Dubbo、MyBatis-Plus、Gradle、CI、脚本和完整 AI 编程规范。当前版本已提供短期记忆、长期候选写入、召回、治理、Qdrant 派生索引任务和 Dubbo/HTTP 调用入口。
 
@@ -198,3 +198,5 @@ PostgreSQL 启动修复补丁版本为 `1.1.2`，公共依赖精确固定 `com:u
 `1.4.4` 将 `com:utils` 升到 `2.2.2`（服务身份第二期：内部 HTTP mTLS）：本服务代码不变。Nacos `FLEET_SECURITY` 策略里 `fleet.security.http.mode` 不是 `off` 时，HTTP 端口（含 Actuator）改 HTTPS、出示本服务证书、要客户端证书但不强制（`client-auth: want`），按策略表的 HTTP 部分核对调用方的 SPIFFE 身份：permissive 只记“本该拒绝”，strict 回 403；原有的访问令牌与运维令牌照旧。启动模式按 JVM 锁定，启动时 off 的 JVM 一直是明文；信任域改读共用键 `fleet.security.trust-domain`。CI 固定到 utils 发布提交 fbe4f86。utils 2.2.2 起身份过滤器挂到每一条安全链，HTTP 启动模式不是 off 时有链缺它就启动失败；内部 HTTP 客户端在 TLS 模式下不按注册中心元数据退回明文。
 
 `1.4.5` 将 `com:utils` 升到 `2.2.5`（服务身份第三期：用户上下文令牌）。召回（Dubbo `MemoryRetrievalRpcService.retrieve` 与 HTTP `POST /api/ai-memory/retrievals`）的调用方改取传输层验过的身份，请求体的 `caller` 不再必填、也不读：审计事件 `ai_memory_event` 与召回评估 `ai_memory_retrieval_eval` 的 `caller` 记发起方（事务令牌的 `req_wl`，没有令牌时同直接调用方），新列 `direct_caller`（迁移 V7，只加可空列）记直接调用方（mTLS 对端证书的服务身份；路径不是恰好一段的身份记完整 SPIFFE ID）。经网关的 HTTP 召回没有事务令牌，两列都记 HTTP mTLS 对端（网关）；HTTP 模式 off 时两列为空。策略表把召回接口标了 `user-context: required` 时，提供方过滤器验过事务令牌并把用户上下文与令牌租户绑到线程上：请求里的 `userId`、`tenantId` 须与令牌一致，`fleet.security.user-context.mode` 为 strict 时不一致的召回被拒（`user_mismatch`、`tenant_mismatch`，不读记忆、不写审计），permissive 只记“本该拒绝”（指标 `fleet.user.context.decisions`），off 不核；没有令牌不核。绑了用户上下文之后，审计与评估行的 `create_by`、`update_by`、`create_dept` 填真实用户（之前为空），召回读到的行不变（数据权限只作用于认证三张表，租户取令牌租户，与附件租户相同）。候选、短期记忆、治理与向量重建照旧取请求体的 `caller`。新增的测试在 H2（PostgreSQL 模式）上跑真实 Mapper、租户与数据权限插件和审计字段自动填充，表结构按迁移重放（仅测试依赖）。CI 固定到 utils 发布提交 a1acfe7。回滚：装回 1.4.4（V7 只加可空列，旧版本不读也不写它，不用回退迁移）。
+
+`1.4.6` 将 `com:utils` 升到 `2.2.6`（服务身份第三期终审修复）：本服务代码不变。取不到事务令牌的公钥集合时，验证报暂不可用（strict 回 503），不再记成令牌无效；沿用入站事务令牌、请求又没带租户头时，按令牌里的租户取业务上下文。回滚：退回 `1.4.5`。
