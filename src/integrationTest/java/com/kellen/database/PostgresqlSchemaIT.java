@@ -7,19 +7,23 @@ import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 import com.kellen.memory.mapper.MemoryShortMessageMapper;
 import com.kellen.memory.mapper.MemoryShortSummaryMapper;
 import com.kellen.memory.mapper.MemoryVectorTaskMapper;
+import com.kellen.test.containers.PostgresqlSchemaFixture;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 服务自己的 Flyway 迁移在独占 schema 上实际执行，并回归布尔、时间与大小写不敏感比较；不连接真实业务库。 */
-@EnabledIfEnvironmentVariable(named = "FLEET_PG_TEST_URL", matches = ".+")
-class PostgresqlSchemaLiveTest extends PostgresqlSchemaFixture {
+/**
+ * 服务自己的 Flyway 迁移在 CI 起的临时 PostgreSQL 18 上实际执行（每个测试独占 schema），并回归布尔、时间与大小写不敏感比较。
+ * 本机没有 Docker 时整类跳过。
+ */
+@Testcontainers(disabledWithoutDocker = true)
+class PostgresqlSchemaIT extends PostgresqlSchemaFixture {
 
     private static final List<String> TABLES = List.of("ai_memory_candidate", "ai_memory_event", "ai_memory_long_fact",
             "ai_memory_retrieval_eval", "ai_memory_short_message", "ai_memory_short_summary", "ai_memory_vector_task");
@@ -104,7 +108,7 @@ class PostgresqlSchemaLiveTest extends PostgresqlSchemaFixture {
     void everyEntityFieldMapsToAColumnOfItsTable() throws Exception {
         migrate(null);
         var assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "entity-columns");
-        for (Class<?> entity : EntityBaseFieldsTest.ENTITIES) {
+        for (Class<?> entity : MemoryEntities.ALL) {
             TableInfo info = TableInfoHelper.initTableInfo(assistant, entity);
             List<String> mapped = new ArrayList<>(List.of(info.getKeyColumn()));
             info.getFieldList().forEach(field -> mapped.add(field.getColumn()));
