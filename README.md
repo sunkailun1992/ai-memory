@@ -2,7 +2,7 @@
 
 `ai-memory` 是 Kellen AI 体系的独立记忆服务，负责统一管理短期记忆、长期记忆、候选记忆写入、召回、删除、归档、脱敏、授权和审计边界。
 
-个人公共包固定为 `com:utils:2.4.0`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
+个人公共包固定为 `com:utils:2.5.0`，跨服务契约固定为 `com:rpc-api:2.0.0`。个人与公司共用私有 Maven 地址，utils 分别使用 `com` 与 `com.kellen` group 隔离；Java 包名保持 `com.kellen.*`。
 
 当前仓库从现有 Java 微服务骨架复制初始化，已保留 Spring Boot、Nacos、Dubbo、MyBatis-Plus、Gradle、CI、脚本和完整 AI 编程规范。当前版本已提供短期记忆、长期候选写入、召回、治理、Qdrant 派生索引任务和 Dubbo/HTTP 调用入口。
 
@@ -204,3 +204,13 @@ PostgreSQL 启动修复补丁版本为 `1.1.2`，公共依赖精确固定 `com:u
 `1.4.7` 将 `com:utils` 升到 `2.3.0`，Spring Boot 升到 `4.1.3`、Spring Cloud 升到 `2025.1.5`（4.0.x 的免费支持 2026-12-31 结束）：本服务生产代码不变。Boot 4.1 把 OAuth2 资源服务器的自动配置拆成解码器与过滤器链两个类，测试里的类名一换二，行为不变。回滚：退回 `1.4.6`（Boot 4.0.9、utils 2.2.6）。
 
 `1.4.8` 将 `com:utils` 升到 `2.4.0`（S3 兼容存储改用 AWS SDK v2、删除 MinIO，本服务不用对象存储）：生产代码、接口与配置不变。表结构测试移到 `src/integrationTest`，改由 CI 起临时 PostgreSQL 18 容器，不再需要 NAS 上的测试库和 `FLEET_PG_TEST` 开头的环境变量；CI 逐类核对实际执行数，有跳过就失败；本机没有 Docker 时整类跳过。单元测试与容器测试共用的实体清单放在 `src/testFixtures`。回滚：退回 `1.4.7`（utils 2.3.0），没有数据库变更。
+
+`1.4.9` 将 `com:utils` 升到 `2.5.0`（服务间熔断、并发上限与超时，kellen-workspace 设计稿 `docs/superpowers/specs/2026-12-15-service-resilience-design.md`）：本服务生产代码与接口不变。
+
+- 等数据库连接最多 1 秒（`application.yml` 的 `max-wait`，原 3 秒），比 Dubbo 调用方先放弃（ai-agent 召回等 3 秒）。新用例 `DataSourcePoolBudgetTest` 按 `application.yml` 实际建出 master、gray 两个池再核对；键名写错时 Druid 退回无限等待，用例同样失败。
+- 作为 Dubbo 提供方：每个进程同时处理的请求最多 32 个，enforce 档下超出立即回 `RESOURCE_EXHAUSTED`，调用方不重试。出口统一整形异常，调用方只收到 `RpcException` 的码与消息、Triple 状态异常，或一句固定的 `Internal error processing <接口简名>#<方法名>`。召回时用户或租户与事务令牌不一致（`user_mismatch`、`tenant_mismatch`）、必填参数为空这类失败，调用方以前能看到原异常的类名与消息，现在只看到那句固定的话，原异常只记在本服务的 ERROR 日志。ai-agent 召回失败本来就按空记忆继续，行为不变。
+- 作为调用方：本服务代码自己不发出站调用，出站都经 utils，即经 Dubbo 向 user 取业务上下文、经内部 HTTP 向 user 取事务令牌公钥。enforce 档下两者都按目标与泳道熔断，同时在途最多 50 个；内部 HTTP 的连接超时由 5 秒改为 2 秒。
+- 开关在 Nacos `traffic-governance.yaml` 的 `fleet.resilience`（off、observe、enforce），没配时 off，改了不用重启。Redis、Keycloak 公钥、内部 HTTP 的超时一并收紧，改了要重启。各键见 [环境配置规范](docs/ai-coding/ENVIRONMENT_CONFIG_SPEC.md)「服务间熔断与超时（utils 2.5.0 起）」。
+- 容器测试依赖 `com:fleet-test-support:1.1.0`。CI 固定到 utils 发布提交 3096526。
+
+回滚：先把 `fleet.resilience.mode` 改回 observe 或 off（utils 2.4.0 解不出过载状态），再退回 `1.4.8`（utils 2.4.0），`max-wait` 随之回到 3 秒；没有数据库变更。

@@ -42,3 +42,11 @@ RPC 入参必须显式或通过 Dubbo attachment 携带：
 - 不要写在服务级 `@DubboService(parameters = ...)` 上：服务级的 `idempotent` 对全部方法生效，包括以后新增的写方法。
 - 本仓库已声明：`MemoryRetrievalRpcService.retrieve`（只写审计事件与检索评估两种执行记录）；`MemoryShortMemoryRpcService`、`MemoryGovernanceRpcService`、`MemoryCandidateRpcService` 含写操作，不声明。
 - 本仓库已声明的方法与护栏由 `DubboIdempotentDeclarationTest` 锁定；规则见 utils `docs/ai-coding/RPC_API_CODING_SPEC.md`「调用端统一重试」。
+
+## 并发上限与异常整形（utils 2.5.0 起）
+
+- 本服务作为提供方，每个进程同时处理的 Dubbo 请求最多 32 个（`fleet.resilience.max-concurrent-requests`，不分接口）。开关在 enforce 档时，超出立即回 `RESOURCE_EXHAUSTED`，请求不进业务方法，调用方不重试；observe 档只记不拒。
+- 经提供方过滤器链出去的异常由 utils 统一整形：调用方只收到 `RpcException`（码与消息）、Triple 状态异常（码与描述）或一句固定的 `Internal error processing <接口简名>#<方法名>`，原异常只记在本服务的 ERROR 日志。要让调用方区分的失败，用返回值字段（如召回结果的 `enabled`、`message`）或 `RpcException` 的码表达，不靠异常类型与消息。`RpcException` 的消息原样发给调用方，不要拼进患者信息或别的异常的消息。
+- 返回值用到接口签名里没有的子类时，先登记进 Dubbo 序列化白名单，否则这一次调用失败。
+- 不要在 `@DubboService` 或 `dubbo.provider` 的 `filter` 里去掉 `kellenProviderException`：Dubbo 自带的 `ExceptionFilter` 照样被去掉，异常就没人整形了。
+- 全文见 utils `docs/ai-coding/RPC_API_CODING_SPEC.md`「熔断与并发上限（2.5.0 起）」「提供方异常的出口整形（2.5.0 起）」。

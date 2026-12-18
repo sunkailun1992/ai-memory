@@ -21,3 +21,18 @@ config 与 discovery 共用 custom.nacos-ip/custom.namespace。Dubbo、Nacos AI 
 当前个人 Nacos 的控制台使用 18080，Spring Cloud/SDK server-addr 使用 8848，客户端 gRPC 使用 9848；控制台 URL 不能直接作为 server-addr。命名空间 ID 为 github-dev，与显示名一致。真实地址及账号密码只填入上述本机私有文件。
 
 只读校验：在 utils 运行 python3 ops/github-dev/scripts/verify_configuration.py。发布前读回旧配置，已有内容更新必须 CAS；发布后逐项读回，不能以命令成功代替运行验收。
+
+## 服务间熔断与超时（utils 2.5.0 起）
+
+本服务没有自己新增的键。下表是 utils 2.5.0 带来、对本服务生效的键，以及本仓库改了取值的 `max-wait`；各键的完整说明与模板值见同级 utils 的 `docs/ai-coding/ENVIRONMENT_CONFIG_SPEC.md`「服务间熔断与超时（2.5.0 起）」。只有 `fleet.resilience.*` 改了不用重启（Nacos 推送后整组重读，校验通过才换上），其余的改了要重启本服务。
+
+| 键 | 在哪 | 取值 | 本服务用在 |
+|---|---|---|---|
+| `fleet.resilience.mode` | `DEFAULT_GROUP/traffic-governance.yaml` | 没配时 off；模板先 observe | 熔断与并发上限的开关：off 不统计也不拒绝，observe 只记不拒，enforce 生效 |
+| `fleet.resilience.breaker.*`、`fleet.resilience.targets."[目标]".*` | 同上 | 没配时最近 10 次、至少 5 次、失败率 50%、打开 10s | 本服务作为调用方：资源服务器经 Dubbo 向 user 取业务上下文（目标是接口全名），经内部 HTTP 向 user 取事务令牌公钥（目标是服务名 `user`）；都按目标与泳道熔断 |
+| `fleet.resilience.max-concurrent-calls` | 同上 | 没配时 50 | 同上，每个目标、每个泳道同时在途的调用 |
+| `fleet.resilience.max-concurrent-requests` | 同上 | 没配时 32 | 本服务作为 Dubbo 提供方，每个进程同时处理的请求；超出回 `RESOURCE_EXHAUSTED` |
+| `spring.data.redis.timeout`、`spring.data.redis.connect-timeout` | `DEFAULT_GROUP/redis.yaml` | 没配时 Redisson 3 秒、10 秒；模板 1s、2s | utils 的业务上下文缓存等 Redis 访问；Redisson 只重发 1 次写在 utils 代码里，不是配置项 |
+| `fleet.security.oauth2.jwk-set.connect-timeout`、`fleet.security.oauth2.jwk-set.read-timeout` | 本服务没写，用缺省 | 2s、5s（读是整次请求的时限） | 资源服务器取 Keycloak 元数据与公钥 |
+| `fleet.http.internal.connect-timeout` | 本服务没写，用缺省 | 2s | 内部 HTTP（`FleetInternalHttp`）连 user，如取事务令牌公钥；这次调用整次 5 秒写在 utils 代码里，不读 `fleet.http.internal.read-timeout` |
+| `spring.datasource.dynamic.druid.max-wait` | 本仓库 `application.yml` | 1000 毫秒（原 3000）；不写时 Druid 无限等待 | master、gray 两个池借连接最多等的时间，比 Dubbo 调用方的 3 秒先放弃 |
