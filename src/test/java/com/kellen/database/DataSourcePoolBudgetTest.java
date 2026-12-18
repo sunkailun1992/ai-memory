@@ -9,11 +9,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.env.MutablePropertySources;
+import org.springframework.core.env.PropertySource;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.UrlResource;
 
 import javax.sql.DataSource;
 import java.io.IOException;
-import java.io.UncheckedIOException;
+import java.net.URL;
+import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,8 +29,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 调用方已经走了的请求不再排队占着连接池（服务间熔断设计稿「Redis、数据库、Keycloak 与 OpenBao」）。键名写错时 Druid 退回缺省的
  * 无限等待，所以按真实装配建池再看取值，不只比对文本。
  *
- * <p>读的是打包进制品的 {@code application.yml} 本身，优先级低于系统属性与环境变量，与运行时相同。Nacos 里的地址与账号用不可达的
- * 合成值；池延迟初始化，Seata 代理建出来就要连库读表结构，这里关掉，池的参数与开着时相同。</p>
+ * <p>只看打包进制品的那份 {@code application.yml} 与这里给的合成值：去掉系统属性与环境变量两个来源，结果不随运行环境变；运行时它们
+ * 和 Nacos 仍可覆盖这个值。Nacos 里的地址与账号用不可达的合成值；池延迟初始化，Seata 代理建出来就要连库读表结构，这里关掉，池的参数
+ * 与开着时相同。</p>
  */
 class DataSourcePoolBudgetTest {
 
@@ -32,26 +39,34 @@ class DataSourcePoolBudgetTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(DynamicDataSourceAutoConfiguration.class, DruidDataSourceAutoConfigure.class))
-            .withInitializer(context -> {
-                try {
-                    new YamlPropertySourceLoader().load("application.yml", new ClassPathResource("application.yml"))
-                            .forEach(source -> context.getEnvironment().getPropertySources().addLast(source));
-                } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                }
-            })
             .withPropertyValues("spring.datasource.dynamic.lazy=true", "spring.datasource.dynamic.seata=false")
             .withPropertyValues(nacosKeys("master"))
             .withPropertyValues(nacosKeys("gray"));
 
     @Test
-    void bothPoolsStopWaitingForAConnectionAfterOneSecond() {
-        runner.run(context -> {
+    void bothPoolsStopWaitingForAConnectionAfterOneSecond() throws IOException {
+        List<PropertySource<?>> applicationYaml = new YamlPropertySourceLoader().load("application.yml", packagedApplicationYaml());
+        runner.withInitializer(context -> {
+            MutablePropertySources sources = context.getEnvironment().getPropertySources();
+            sources.remove(StandardEnvironment.SYSTEM_PROPERTIES_PROPERTY_SOURCE_NAME);
+            sources.remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+            applicationYaml.forEach(sources::addLast);
+        }).run(context -> {
             assertThat(context).hasNotFailed();
             Map<String, DataSource> pools = context.getBean(DynamicRoutingDataSource.class).getDataSources();
             assertThat(pools).containsOnlyKeys("master", "gray");
             pools.forEach((name, pool) -> assertThat(druid(pool).getMaxWait()).as(name + " 取连接最多等的毫秒数").isEqualTo(1000));
         });
+    }
+
+    /**
+     * 类路径上只能有一份 {@code application.yml}，就是 {@code src/main/resources} 打包进制品的那份；以后测试资源里再放一份会遮住它，
+     * 这里直接失败，免得核对错文件。
+     */
+    private static Resource packagedApplicationYaml() throws IOException {
+        List<URL> found = Collections.list(DataSourcePoolBudgetTest.class.getClassLoader().getResources("application.yml"));
+        assertThat(found).as("类路径上的 application.yml").hasSize(1);
+        return new UrlResource(found.getFirst());
     }
 
     private static String[] nacosKeys(String pool) {

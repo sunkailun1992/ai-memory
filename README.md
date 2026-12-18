@@ -205,11 +205,11 @@ PostgreSQL 启动修复补丁版本为 `1.1.2`，公共依赖精确固定 `com:u
 
 `1.4.8` 将 `com:utils` 升到 `2.4.0`（S3 兼容存储改用 AWS SDK v2、删除 MinIO，本服务不用对象存储）：生产代码、接口与配置不变。表结构测试移到 `src/integrationTest`，改由 CI 起临时 PostgreSQL 18 容器，不再需要 NAS 上的测试库和 `FLEET_PG_TEST` 开头的环境变量；CI 逐类核对实际执行数，有跳过就失败；本机没有 Docker 时整类跳过。单元测试与容器测试共用的实体清单放在 `src/testFixtures`。回滚：退回 `1.4.7`（utils 2.3.0），没有数据库变更。
 
-`1.4.9` 将 `com:utils` 升到 `2.5.0`（服务间熔断、并发上限与超时，kellen-workspace 设计稿 `docs/superpowers/specs/2026-12-15-service-resilience-design.md`）：本服务生产代码与接口不变。
+`1.4.9` 将 `com:utils` 升到 `2.5.0`（服务间熔断、并发上限与超时，kellen-workspace 设计稿 `docs/superpowers/specs/2026-12-15-service-resilience-design.md`，异常整形见补充设计 `docs/superpowers/specs/2026-12-16-provider-exception-transport-design.md`）：本服务生产代码与接口不变。
 
 - 等数据库连接最多 1 秒（`application.yml` 的 `max-wait`，原 3 秒），比 Dubbo 调用方先放弃（ai-agent 召回等 3 秒）。新用例 `DataSourcePoolBudgetTest` 按 `application.yml` 实际建出 master、gray 两个池再核对；键名写错时 Druid 退回无限等待，用例同样失败。
-- 作为 Dubbo 提供方：每个进程同时处理的请求最多 32 个，enforce 档下超出立即回 `RESOURCE_EXHAUSTED`，调用方不重试。出口统一整形异常，调用方只收到 `RpcException` 的码与消息、Triple 状态异常，或一句固定的 `Internal error processing <接口简名>#<方法名>`。召回时用户或租户与事务令牌不一致（`user_mismatch`、`tenant_mismatch`）、必填参数为空这类失败，调用方以前能看到原异常的类名与消息，现在只看到那句固定的话，原异常只记在本服务的 ERROR 日志。ai-agent 召回失败本来就按空记忆继续，行为不变。
-- 作为调用方：本服务代码自己不发出站调用，出站都经 utils，即经 Dubbo 向 user 取业务上下文、经内部 HTTP 向 user 取事务令牌公钥。enforce 档下两者都按目标与泳道熔断，同时在途最多 50 个；内部 HTTP 的连接超时由 5 秒改为 2 秒。
+- 作为 Dubbo 提供方：每个进程同时处理的请求最多 32 个，enforce 档下超出立即回 `RESOURCE_EXHAUSTED`，调用方不重试。出口统一整形异常，调用方只收到 `RpcException` 的码与消息、Triple 状态异常，或一句固定的 `Internal error processing <接口简名>#<方法名>`。本服务代码里抛出的失败，如召回策略核对请求体的 `userId`、`tenantId` 与事务令牌不一致（`user_mismatch`、`tenant_mismatch`）、必填参数为空，调用方以前能看到原异常的类名与消息，现在只看到那句固定的话，原异常只记在本服务的 ERROR 日志。utils 过滤器层的拒绝（如入站事务令牌核对不过时的 `User context rejected: …`）本来就是 `RpcException`，码与消息照旧传到调用方。ai-agent 召回失败本来就按空记忆继续，灰度请求照旧直接报错，行为不变。
+- 作为调用方：本服务代码自己不发出站调用，出站都经 utils：经 Dubbo 向 user 取业务上下文；经内部 HTTP 向 user 申请事务令牌（经网关来的 HTTP 请求在业务上下文缓存没命中时先申请）、取事务令牌公钥（核对入站事务令牌用，有缓存）。enforce 档下 Dubbo 按接口全名、内部 HTTP 按服务名 `user` 熔断，都分泳道，同时在途最多 50 个。申请令牌与取公钥共用目标 `user`，它的熔断打开期间两者都立即失败，经网关来的 HTTP 请求在缓存没命中时取不到业务上下文，用户上下文模式 strict 时回 503。内部 HTTP 的连接超时由 5 秒改为 2 秒，申请令牌与取公钥每次整次仍最多 5 秒。
 - 开关在 Nacos `traffic-governance.yaml` 的 `fleet.resilience`（off、observe、enforce），没配时 off，改了不用重启。Redis、Keycloak 公钥、内部 HTTP 的超时一并收紧，改了要重启。各键见 [环境配置规范](docs/ai-coding/ENVIRONMENT_CONFIG_SPEC.md)「服务间熔断与超时（utils 2.5.0 起）」。
 - 容器测试依赖 `com:fleet-test-support:1.1.0`。CI 固定到 utils 发布提交 3096526。
 
