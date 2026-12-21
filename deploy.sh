@@ -1,13 +1,13 @@
 #!/bin/bash
 
 # 修改APP_NAME为云效上的应用名
-APP_NAME=ai-memory-1.0.0
+APP_NAME=ai-memory
 
 
 PROG_NAME=$0
 ACTION=$1
 APP_START_TIMEOUT=300    # 等待应用启动的时间
-APP_PORT=7330          # 应用端口
+APP_PORT=7301          # 应用端口
 HEALTH_CHECK_URL=http://127.0.0.1:${APP_PORT}  # 应用健康检查URL
 APP_HOME=/home/admin/${APP_NAME} # 从package.tgz中解压出来的jar包放到这个目录下
 JAR_NAME=${APP_HOME}/target/${APP_NAME}.jar # jar包的名字
@@ -54,7 +54,8 @@ start_application() {
 }
 
 stop_application() {
-   checkjavapid=`ps -ef | grep java | grep ${APP_NAME} | grep -v grep |grep -v 'deploy.sh'| awk '{print$2}'`
+   # 按完整 jar 路径找进程：只按应用名 ai-memory 匹配，会把命令行里带这个名字的其他 Java 进程一起杀掉。
+   checkjavapid=`ps -ef | grep java | grep -F -- "${JAR_NAME}" | grep -v grep |grep -v 'deploy.sh'| awk '{print$2}'`
 
    if [[ ! $checkjavapid ]];then
       echo -e "\rno java process"
@@ -67,7 +68,7 @@ stop_application() {
    do
         sleep 1
         COSTTIME=$(($times - $e ))
-        checkjavapid=`ps -ef | grep java | grep ${APP_NAME} | grep -v grep |grep -v 'deploy.sh'| awk '{print$2}'`
+        checkjavapid=`ps -ef | grep java | grep -F -- "${JAR_NAME}" | grep -v grep |grep -v 'deploy.sh'| awk '{print$2}'`
         if [[ $checkjavapid ]];then
             kill -9 $checkjavapid
             echo -e  "\r        -- stopping java lasts `expr $COSTTIME` seconds."
