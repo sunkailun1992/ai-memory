@@ -28,7 +28,7 @@ config 与 discovery 共用 custom.nacos-ip/custom.namespace。Dubbo、Nacos AI 
 
 | 键 | 在哪 | 取值 | 本服务用在 |
 |---|---|---|---|
-| `fleet.resilience.mode` | `DEFAULT_GROUP/traffic-governance.yaml` | 没配时 off；模板先 observe | 熔断与并发上限的开关：off 不统计也不拒绝，observe 只记不拒，enforce 生效 |
+| `fleet.resilience.mode` | `DEFAULT_GROUP/traffic-governance.yaml` | 没配时 off；模板上线时 observe，2026-12-23 起 enforce | 熔断与并发上限的开关：off 不统计也不拒绝，observe 只记不拒，enforce 生效 |
 | `fleet.resilience.breaker.*`、`fleet.resilience.targets."[目标]".*` | 同上 | 没配时最近 10 次、至少 5 次、失败率 50%、打开 10s | 本服务作为调用方：资源服务器经 Dubbo 向 user 取业务上下文（目标是接口全名）；经内部 HTTP 向 user 申请事务令牌、取事务令牌公钥（两者共用目标，服务名 `user`）；enforce 档下都按目标与泳道熔断 |
 | `fleet.resilience.max-concurrent-calls` | 同上 | 没配时 50 | 同上，enforce 档下每个目标、每个泳道同时在途的调用 |
 | `fleet.resilience.max-concurrent-requests` | 同上 | 没配时 32 | 本服务作为 Dubbo 提供方，每个进程同时处理的请求；enforce 档下超出回 `RESOURCE_EXHAUSTED` |
