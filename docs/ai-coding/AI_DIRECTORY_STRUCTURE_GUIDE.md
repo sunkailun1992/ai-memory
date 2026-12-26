@@ -24,8 +24,6 @@ src/main/java/com/kellen/
 
 src/main/resources/
   application.yml
-  application-dev.yml
-  application-test.yml
   application-prod.yml
   db/
 
